@@ -5,12 +5,18 @@
 #
 # NOTHING here publishes a port. Every service talks to its neighbours over
 # the private `em-monitor` bridge using container names, and the only way in
-# from outside is Traefik. Add exactly two entries in the Dokploy Domains tab:
+# from outside is Traefik. Add exactly three entries in the Dokploy Domains tab:
 #
-#     grafana  → port 3000   e.g. monitor.example.com
-#     ingest   → port 8080   e.g. ingest.example.com
+#     grafana     → port 3000                  e.g. monitor.example.com
+#     backup-api  → port 3001, path /backups   the SAME host as grafana
+#     ingest      → port 8080                  e.g. ingest.example.com
 #
-# Routing, certificates and networking for those two are configured in the
+# The backup-api entry is the backup control screen in the Backups dashboard.
+# It must be on Grafana's host, with path /backups and "strip path" off: the
+# screen reads Grafana's session cookie, which only a page on the same host
+# gets. Never point a route at backup-api's port 3000, the internal API.
+#
+# Routing, certificates and networking for these are configured in the
 # Dokploy interface — nothing is hand-wired here.
 #
 # Prometheus, Alertmanager, Loki and blackbox are reachable only from inside
@@ -163,6 +169,10 @@ services:
   # Agents poll it through the ingest gateway; nothing reaches into a
   # monitored server. The dashboard side needs BACKUP_API_TOKEN, which only
   # the admin Org's data source has.
+  #
+  # Port 3001 is the backup control screen in the Backups dashboard, for
+  # Grafana server admins only (it checks the Grafana session itself). It is
+  # the only port of this service a route from outside may point at.
   backup-api:
     build: ./api
     image: grafana-prometheus-loki/backup-api
@@ -172,6 +182,8 @@ services:
     environment:
       ADMIN_TOKEN: ${BACKUP_API_TOKEN:?BACKUP_API_TOKEN is required}
       DB_PATH: /data/backups.db
+      # The control screen (port 3001) asks Grafana who a session belongs to.
+      GRAFANA_URL: http://grafana:3000
     volumes:
       - backup-api-data:/data
     networks: [monitor]
@@ -202,6 +214,10 @@ services:
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       # The token the Backups dashboard manages schedules and restores with.
       BACKUP_API_TOKEN: ${BACKUP_API_TOKEN:?BACKUP_API_TOKEN is required}
+      # The Backups dashboard shows the backup control screen in an iframe,
+      # which a Text panel only renders with HTML sanitising off. Only
+      # editors can write panels, and clients are Viewers.
+      GF_PANELS_DISABLE_SANITIZE_HTML: "true"
       # Clients are Viewers; stop them from wandering out of their dashboards.
       GF_EXPLORE_ENABLED: "true"
       GF_NEWS_NEWS_FEED_ENABLED: "false"

@@ -166,6 +166,10 @@ services:
   # Agents poll it through the ingest gateway; nothing reaches into a
   # monitored server. The dashboard side needs BACKUP_API_TOKEN, which only
   # the admin Org's data source has.
+  #
+  # Port 3001 is the backup control screen in the Backups dashboard, for
+  # Grafana server admins only (it checks the Grafana session itself). It is
+  # the only port of this service a route from outside may point at.
   backup-api:
     build: ./api
     image: grafana-prometheus-loki/backup-api
@@ -175,6 +179,8 @@ services:
     environment:
       ADMIN_TOKEN: ${BACKUP_API_TOKEN:?BACKUP_API_TOKEN is required}
       DB_PATH: /data/backups.db
+      # The control screen (port 3001) asks Grafana who a session belongs to.
+      GRAFANA_URL: http://grafana:3000
     volumes:
       - backup-api-data:/data
     networks: [monitor]
@@ -187,6 +193,22 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+
+  # ── Grafana and the backup control screen on one address ───────────────────
+  # What Traefik does in production: /backups/ to backup-api's control
+  # screen, the rest to Grafana. One host, so the screen gets Grafana's
+  # session cookie. Open Grafana at http://localhost:3000 as before.
+  front:
+    image: nginx:1.31-alpine
+    container_name: em-front
+    restart: unless-stopped
+    volumes:
+      - ./config/dev-front/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:8080"
+    networks: [monitor]
+    logging: *default-logging
+    depends_on: [grafana, backup-api]
 
   # ── Dashboards (one Org per client) ────────────────────────────────────────
   grafana:
@@ -207,6 +229,10 @@ services:
       GF_INSTALL_PLUGINS: "yesoreyeram-infinity-datasource 4.0.0,volkovlabs-form-panel 6.3.5"
       # The token the Backups dashboard manages schedules and restores with.
       BACKUP_API_TOKEN: ${BACKUP_API_TOKEN:?BACKUP_API_TOKEN is required}
+      # The Backups dashboard shows the backup control screen in an iframe,
+      # which a Text panel only renders with HTML sanitising off. Only
+      # editors can write panels, and clients are Viewers.
+      GF_PANELS_DISABLE_SANITIZE_HTML: "true"
       # Clients are Viewers; stop them from wandering out of their dashboards.
       GF_EXPLORE_ENABLED: "true"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
@@ -229,8 +255,7 @@ services:
       - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./config/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
-    ports:
-      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    # Published through `front` below, which also serves /backups.
     networks: [monitor]
     logging: *default-logging
     depends_on:

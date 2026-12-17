@@ -117,53 +117,69 @@ touching the others.
 
 ## Schedules and restores from the dashboard
 
-The Backups dashboard has a band of panels only you can see: **Schedules and
-their last backup** with an **Add a schedule** form, **Backups** with
-**Restore a backup**, and **Recent actions** with **Back up now**. Client
-Orgs get the same dashboard without that band.
+The Backups dashboard has a band only you can see, **Backup control**: a
+screen of its own, shown for the client picked in the dashboard's Client
+variable. Client Orgs get the same dashboard without that band.
 
-A schedule says what to back up — a **machine**, a **directory**, a
-**volume** or a **database** — and when, as a cron line in UTC. Each host can
-have as many as you like, so a database every hour and the whole machine on
-Sundays is two schedules. Client and Host are picked from the agents that ask
-this API for work, so the list is the hosts that can actually back up.
+- **Needs attention** lists what is wrong, where it is wrong: a silent agent
+  or a damaged repository on its host, a failing dump or a missed run on its
+  schedule, each with a seven-day timeline. Everything else is one quiet line
+  per host under **Backed up**.
+- **Click a host** to open its schedules underneath; **click a schedule** to
+  focus it. The side panel then shows its detail (with the fix for what is
+  wrong: *Retry*, *Run integrity check*, *Backup logs*), its runs, and its
+  recovery points under **Restore**.
+- **Activity** has the jobs in progress and the last ones that finished;
+  each opens the schedule it ran for.
 
-**Keep** is how many backups of that thing to keep; the cron line already
-says how often one is made, so 7 with a nightly schedule is a week. A
-schedule only ever expires its own backups, never another schedule's on the
-same host.
+A schedule says what to back up and when, in UTC. **New schedule** (under a
+host) and **Edit** (on a schedule) open the editor. *When* is a preset —
+every hour, every day, weekly, monthly — or a cron line. *What to back up*
+is the whole machine or a set of cards, one per folder, Docker volume or
+database. The cards offer what the host's agent found: folders from a scan
+of its disk as you type, its Docker volumes with the containers using them
+("All volumes" includes ones created later), and the databases it has a
+`DB_` / `BACKUP_DB_` variable for. A schedule's name is on every snapshot it
+makes, so it cannot be renamed.
 
-The host's agent picks a new schedule up within a minute and runs it from
+**Keep** is how many backups to keep; the cron line already says how often
+one is made, so 7 with a nightly schedule is a week. A schedule only ever
+expires its own backups, never another schedule's on the same host.
+
+The host's agent picks a change up within its poll (30 s) and runs it from
 then on, instead of the single `BACKUP_SCHEDULE` in its environment. If the
 API is unreachable, the agent keeps the schedules it already has.
 
-Restoring starts from the table: **click a schedule** — its last backup, or
-any other column — and the panels below it show that schedule's backups.
-Pick one in **Restore a backup** and press the button. The backup you pick
-carries the rest with it, so there is nothing else to fill in: which host it
-came from, and whether it holds files or a database.
+**Restoring** starts from a schedule's **Restore** tab: pick a moment, tick
+what to restore from it, and choose where:
 
-**Nothing is written over.** The restore lands beside the live data and only
-switches once it has finished, keeping what was there:
-
-| | Restored as | What was there becomes |
+| | Beside the live data (default) | Swap it in: what was there becomes |
 |---|---|---|
-| Files | `<path>` | `<path>_old_<timestamp>` |
-| PostgreSQL | database `<name>` | `<name>_old_<timestamp>` |
-| MySQL / MariaDB | database `<name>` | `<name>_old_<timestamp>` |
-| MongoDB | database `<name>` | `<name>_old_<timestamp>` |
+| Files | `<parent>/.em-restore-<timestamp>/rootfs/<path>` | `<path>_old_<timestamp>` |
+| PostgreSQL | database `<name>_restored_<timestamp>` | `<name>_old_<timestamp>` |
+| MySQL / MariaDB | database `<name>_restored_<timestamp>` | `<name>_old_<timestamp>` |
+| MongoDB | always swapped: it restores into the live database | `<name>_old_<timestamp>` |
 | Redis | staged on the host as an `.rdb` | not switched — Redis only loads a snapshot at start-up |
 | SQL Server | refused — restore its volume instead | |
 
-So a restore that fails leaves the live data untouched, and one you regret is
-undone by moving the `_old` copy back. Turning **Switch over** off restores
-beside the live data and stops there.
+A swap restores beside the live data first and only switches once that has
+finished, so a restore that fails leaves the live data untouched, and one you
+regret is undone by moving the `_old` copy back.
 
-Set it up on the monitoring stack by putting a long random value in
-`BACKUP_API_TOKEN` in its `.env`. The monitored hosts need nothing extra:
-the agent polls the API through the same ingest gateway and credentials it
-already pushes metrics with, so a server still accepts no inbound
-connections.
+### Setting it up
+
+1. Put a long random value in `BACKUP_API_TOKEN` in the monitoring stack's
+   `.env`.
+2. In the Dokploy Domains tab, add a third entry: service **backup-api**,
+   port **3001**, the **same host as Grafana**, path **`/backups`**, strip
+   path off. The screen must be on Grafana's host: it only shows anything to
+   a browser that is signed in to Grafana as a server admin, and it asks
+   Grafana about the session cookie, which a browser only sends to the same
+   host. Locally, `make up` does this for you at http://localhost:3000/backups/.
+3. Redeploy. The monitored hosts need nothing extra: the agent polls the API
+   through the same ingest gateway and credentials it already pushes metrics
+   with, so a server still accepts no inbound connections. Update the agent
+   to get the folder scan, the Docker volumes and the integrity check button.
 
 ## Restoring by hand
 
@@ -233,18 +249,32 @@ For whoever maintains this repo:
   `X-Client-Id` from the username it logged in with, so an agent can only
   ever see and finish its own host's work.
 - `agent/backup/poll.sh` does the polling: it writes the schedules it is
-  given to the container's crontab, claims one job at a time, runs it, and
-  reports the result and the repository's snapshots back.
-- The dashboard reads and drives the API through Grafana's own backend, with
-  the Infinity data source (`Backups`, admin Org only) and the Business Forms
-  panel. The token sits in that data source, so it never reaches a browser,
-  and `scripts/bootstrap_grafana.py` strips those panels from the copy each
-  client Org gets.
-- Clicking a row in the schedules table sets three hidden dashboard
-  variables (`bclient`, `bhost`, `bschedule`) through an ordinary data link;
-  the panels below filter on them and say in their titles what is selected.
-  A button inside a table cell would not work here: Grafana fires those from
-  the browser, which cannot reach the API.
+  given to the container's crontab, claims one job at a time (a backup, a
+  restore, or an integrity check: `backup verify`, which reads back
+  `BACKUP_VERIFY_READ_DATA`, 10%, of the data), runs it, and reports the
+  result and the repository's snapshots back. Every 10 minutes, in the
+  background, it also reports `agent/backup/inventory.sh`: the databases it
+  may dump, the Docker volumes (from Docker's own files under
+  `/var/lib/docker/containers`, as the container has no Docker socket), a
+  three-level folder scan, and the repository's size and last check. Sizes
+  come from `du` and are measured at most every `BACKUP_SIZES_HOURS` (6).
+- A run's report carries why it failed, in the dump tool's own words, and
+  which databases were dumped (`summary.errors`, `summary.dumps`).
+- The control screen is `api/ui/`, served by backup-api on a port of its
+  own, 3001 (`api/src/ui.js`), so the route from outside can never reach the
+  API on 3000 or the agent side. Every request is checked against Grafana's
+  `/api/user` with the browser's cookies (cached 30 s per session): only a
+  Grafana server admin gets the page or its data. Its calls go to
+  `/backups/api/…`, which passes a short list of them on to `/api/…` with the
+  token, so the token never reaches a browser; a change also needs an
+  `X-Requested-With` header, which a page on another site cannot send. The
+  audit log records the Grafana login. The page may only be framed by its own
+  host (`frame-ancestors 'self'`).
+- The dashboard shows it in a Text panel with an iframe, which needs
+  `GF_PANELS_DISABLE_SANITIZE_HTML`. `scripts/bootstrap_grafana.py` strips
+  that row, like every "(admin)" row, from the copy each client Org gets.
+  The names the screen shows for client ids come from `api/clients.json`,
+  written by `make generate`.
 - Each snapshot is tagged `sched:<name>` by the agent, which is how a backup
   is tied to the schedule that made it, and how retention stays inside one
   schedule: `restic forget --tag sched:<name> --keep-last <keep>`. The API turns that into the
