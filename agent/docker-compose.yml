@@ -72,7 +72,7 @@ services:
     # or several, which install.sh adds in docker-compose.override.yml.
     extra_hosts:
       - host.docker.internal:host-gateway
-    networks: [default, agent-db, databases]
+    networks: [default, databases]
 
     # The host's cgroup namespace, not a private one. Without it every
     # process's cgroup reads as a relative path, so neither cAdvisor nor the
