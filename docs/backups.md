@@ -66,6 +66,25 @@ it, and without the password nobody can read the backups, including you.
   PostgreSQL: `CREATE USER backup WITH PASSWORD '…'; GRANT pg_read_all_data TO backup;`
   MySQL: `GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES, EVENT, PROCESS ON *.* TO 'backup'@'%';`
   MongoDB: a user with the `backup` role. Redis: its password.
+
+  **MySQL / MariaDB installed on the host itself** needs no network: with
+  `localhost` in the URL, the backup connects through the server's Unix
+  socket (`/run/mysqld/mysqld.sock`, or `?socket=/path` in the URL), so
+  MariaDB can keep `bind-address = 127.0.0.1`. Create the user for
+  `localhost`, with one variable per database so each can be scheduled and
+  restored on its own:
+
+  ```sql
+  CREATE USER 'backup'@'localhost' IDENTIFIED BY '…';
+  GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES, EVENT, PROCESS ON *.* TO 'backup'@'localhost';
+  -- and, to restore from the control screen:
+  GRANT CREATE, DROP, ALTER, INSERT, INDEX, REFERENCES, CREATE VIEW, CREATE ROUTINE, ALTER ROUTINE ON *.* TO 'backup'@'localhost';
+  ```
+
+  ```
+  BACKUP_DB_SHOP=mysql://backup:pw@localhost:3306/shop
+  BACKUP_DB_CRM=mysql://backup:pw@localhost:3306/crm
+  ```
   `BACKUP_DATABASES=false` skips the dumps.
 
 A database's live files in a Docker volume are backed up too, but files

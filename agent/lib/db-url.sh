@@ -11,6 +11,24 @@
 
 LOCAL_HOSTS="localhost|127\.0\.0\.1|::1"
 
+# MySQL / MariaDB on the host itself, for the backup container: connection
+# options for its Unix socket, found through the host's filesystem at
+# /rootfs. That is how a database that only listens on 127.0.0.1 is reached
+# without opening it to Docker's networks; MariaDB then sees the user as
+# 'user'@'localhost'. Prints one option per line, nothing when there is no
+# socket. The URL may name one: ?socket=/run/mysqld/mysqld.sock
+mysql_host_socket() {
+  local query="$1" path re='[?&]socket=([^&]+)'
+  if [[ "$query" =~ $re ]]; then
+    path="$(urldecode "${BASH_REMATCH[1]}")"
+    [[ -S "/rootfs$path" ]] && printf -- '--socket=/rootfs%s\n' "$path"
+    return 0
+  fi
+  for path in /run/mysqld/mysqld.sock /var/run/mysqld/mysqld.sock /var/lib/mysql/mysql.sock /tmp/mysql.sock; do
+    [[ -S "/rootfs$path" ]] && { printf -- '--socket=/rootfs%s\n' "$path"; return 0; }
+  done
+}
+
 # Percent-decoding for the engines that do not take a URL. Backslashes are
 # doubled first so printf %b cannot read them as escapes.
 urldecode() {

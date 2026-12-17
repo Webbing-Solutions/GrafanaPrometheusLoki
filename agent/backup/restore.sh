@@ -28,7 +28,9 @@ fail() { log "ERROR $*"; exit 1; }
 
 SNAPSHOT="$(jq -r '.payload.snapshot_id' <<<"$JOB")"
 KIND="$(jq -r '.payload.kind' <<<"$JOB")"
-SWITCH="$(jq -r '.payload.switch // true' <<<"$JOB")"
+# Not `.switch // true`: jq treats false as missing there, so "beside the
+# live data" would swap anyway. Only an explicit false keeps the live copy.
+SWITCH="$(jq -r 'if .payload.switch == false then "false" else "true" end' <<<"$JOB")"
 [[ -n "$SNAPSHOT" && "$SNAPSHOT" != null ]] || fail "the job has no snapshot"
 
 # ── Files ───────────────────────────────────────────────────────────────────
@@ -135,6 +137,11 @@ restore_database() {
       db="${db:-$name}"
       export MYSQL_PWD; MYSQL_PWD="$(urldecode "$U_PASS")"
       conn=(--host="$host" --port="${U_PORT:-3306}" --user="$(urldecode "$U_USER")" --skip-ssl-verify-server-cert)
+      # On this host: through its socket, if it has one (see db-url.sh).
+      if [[ "$U_HOST" =~ ^($LOCAL_HOSTS)$ ]]; then
+        local sock; sock="$(mysql_host_socket "$U_QUERY")"
+        [[ -n "$sock" ]] && conn=("$sock" --skip-ssl --user="$(urldecode "$U_USER")")
+      fi
       restored="${db}_restored_$STAMP"; old="${db}_old_$STAMP"
       log "restoring into $restored, beside the live $db"
       mariadb "${conn[@]}" -e "CREATE DATABASE \`$restored\`" || fail "cannot create $restored"

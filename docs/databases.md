@@ -90,7 +90,9 @@ agent's container that becomes `host.docker.internal`, which is the host as
 seen from Docker. The database must listen on the Docker bridge address
 (usually `172.17.0.1`), not only on `127.0.0.1`. For Postgres that means
 `listen_addresses` in `postgresql.conf`, plus a `pg_hba.conf` line allowing
-`172.16.0.0/12`. For MySQL it is `bind-address`.
+`172.16.0.0/12`. For MySQL it is `bind-address`. (Backups of a MySQL or
+MariaDB on the host do not need this: they use its socket, see
+[backups.md](backups.md#what-is-backed-up).)
 
 **On another server.** Use its address as usual. Its firewall must allow this
 host. Better still, install the agent on that server too, so its host metrics

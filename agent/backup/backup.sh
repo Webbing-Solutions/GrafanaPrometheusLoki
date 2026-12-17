@@ -238,6 +238,11 @@ dump() {
       export MYSQL_PWD; MYSQL_PWD="$(urldecode "$U_PASS")"
       local db="${U_PATH#/}" conn dbs
       conn=(--host="${host//[\[\]]/}" --port="${U_PORT:-3306}" --user="$(urldecode "$U_USER")" --skip-ssl-verify-server-cert)
+      # On this host: through its socket, if it has one (see db-url.sh).
+      if [[ "$U_HOST" =~ ^($LOCAL_HOSTS)$ ]]; then
+        local sock; sock="$(mysql_host_socket "$U_QUERY")"
+        [[ -n "$sock" ]] && conn=("$sock" --skip-ssl --user="$(urldecode "$U_USER")")
+      fi
       # Without a database in the URL: every user database. Not
       # --all-databases: that includes MySQL's own system schema, which a
       # fresh server refuses to load back (tested with MySQL 8.4), so the
