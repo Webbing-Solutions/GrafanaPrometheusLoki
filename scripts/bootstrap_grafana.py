@@ -169,15 +169,23 @@ def without_admin_panels(dash: dict) -> dict:
     return {**dash, "panels": kept}
 
 
+# A dashboard tagged this is for you alone (the Backups dashboard is the
+# backup control screen): client Orgs do not get it, and lose an older copy.
+ADMIN_ONLY_TAG = "admin-only"
+
+
 def push_dashboards(gf: Grafana, admin_org: bool = False) -> None:
     """One Grafana folder per directory, the same as provisioning does."""
     folders: dict[str, str] = {}
     paths = sorted(DASHBOARD_DIR.glob("*/*.json"))
     for path in paths:
+        dash = json.loads(path.read_text())
+        if not admin_org and ADMIN_ONLY_TAG in dash.get("tags", []):
+            gf.delete(f"/api/dashboards/uid/{dash['uid']}", ok_statuses=(404,))
+            continue
         folder = path.parent.name
         if folder not in folders:
             folders[folder] = ensure_folder(gf, folder)
-        dash = json.loads(path.read_text())
         if not admin_org:
             dash = without_admin_panels(dash)
         # Let Grafana own the version counter, or repeat runs collide.

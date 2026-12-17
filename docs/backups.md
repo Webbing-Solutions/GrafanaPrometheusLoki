@@ -101,10 +101,7 @@ touching the others.
 
 ## Seeing it work
 
-- **The Backups dashboard:** how many hosts are backed up, whether the last
-  run and the integrity check passed, and the oldest last backup across the
-  fleet — then every schedule with when it last ran, how long runs take and
-  how much they add.
+- **The Backups dashboard** (yours only): the backup control screen below.
 - **Alerts:** **BackupFailed**, **BackupTooOld**, **BackupRepositoryDamaged**,
   **DatabaseDumpFailed**. See the [runbook](alert-runbook.md#backupfailed).
 - **On the server:**
@@ -117,9 +114,10 @@ touching the others.
 
 ## Schedules and restores from the dashboard
 
-The Backups dashboard has a band only you can see, **Backup control**: a
-screen of its own, shown for the client picked in the dashboard's Client
-variable. Client Orgs get the same dashboard without that band.
+The Backups dashboard is the backup control screen, shown for the client
+picked in its Client variable. It is tagged `admin-only`, so client Orgs do
+not get it: `scripts/bootstrap_grafana.py` leaves it out of their copy, and
+removes one they had.
 
 - **Needs attention** lists what is wrong, where it is wrong: a silent agent
   or a damaged repository on its host, a failing dump or a missed run on its
@@ -271,8 +269,7 @@ For whoever maintains this repo:
   audit log records the Grafana login. The page may only be framed by its own
   host (`frame-ancestors 'self'`).
 - The dashboard shows it in a Text panel with an iframe, which needs
-  `GF_PANELS_DISABLE_SANITIZE_HTML`. `scripts/bootstrap_grafana.py` strips
-  that row, like every "(admin)" row, from the copy each client Org gets.
+  `GF_PANELS_DISABLE_SANITIZE_HTML`.
   The names the screen shows for client ids come from `api/clients.json`,
   written by `make generate`.
 - Each snapshot is tagged `sched:<name>` by the agent, which is how a backup
