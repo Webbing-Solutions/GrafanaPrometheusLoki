@@ -32,13 +32,13 @@ route:
       group_interval: 30m
       repeat_interval: 24h
 
-    # ── Own infrastructure ──
-    - matchers: ['client = "self"']
-      receiver: client-self
+    # ── Webbing Solutions ──
+    - matchers: ['client = "webbing"']
+      receiver: client-webbing
       routes:
         # Critical issues repeat every 2h until acknowledged.
         - matchers: ['severity = "critical"']
-          receiver: client-self
+          receiver: client-webbing
           group_wait: 30s
           repeat_interval: 2h
 
@@ -62,10 +62,10 @@ receivers:
         html: '{{ template "email.html" . }}'
         text: '{{ template "email.text" . }}'
 
-  - name: client-self
+  - name: client-webbing
     email_configs:
-      # Own infrastructure
-      - to: 'ops@example.com'
+      # Webbing Solutions
+      - to: 't.gerrits@webbingsolutions.nl'
         send_resolved: true
         headers:
           Subject: '{{ template "email.subject" . }}'

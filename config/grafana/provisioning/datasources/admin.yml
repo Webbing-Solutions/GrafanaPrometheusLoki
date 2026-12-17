@@ -35,7 +35,7 @@ datasources:
       # Every tenant at once — admin view.
       httpHeaderName1: X-Scope-OrgID
     secureJsonData:
-      httpHeaderValue1: "self"
+      httpHeaderValue1: "webbing"
 
   # The backup control API. It listens on the internal network only, so the
   # Backups dashboard reaches it through here — Grafana's own backend — and

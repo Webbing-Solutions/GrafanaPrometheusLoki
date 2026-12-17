@@ -25,11 +25,17 @@ clients:
   # (see config/prometheus/prometheus.yml and the meta alert rules), so keep
   # it as `self` unless you also change those. It still gets full metrics and
   # logs, visible in your admin Org alongside every client.
-  - id: self
-    name: "Own infrastructure"
-    email: ops@example.com
+  - id: webbing
+    name: "Webbing Solutions"
+    email: t.gerrits@webbingsolutions.nl
     probes:
-      - url: https://example.com
+      - url: https://www.webbingsolutions.nl
+      - url: https://admin.ketenlink.nl/portal
+        module: http_2xx_or_auth
+      - url: https://uren.webbingsolutions.nl
+        module: http_2xx_or_auth
+      - url: https://worm.webbingsolutions.nl
+        module: http_2xx_or_auth
       # - url: https://admin.example.com
       #   module: http_2xx_or_auth     # accept 401/403 for login-protected apps
 

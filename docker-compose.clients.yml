@@ -3,13 +3,13 @@
 # a client's Grafana Org unable to see another client's metrics.
 
 services:
-  prom-label-proxy-self:
+  prom-label-proxy-webbing:
     image: quay.io/prometheuscommunity/prom-label-proxy:v0.13.0
-    container_name: em-plp-self
+    container_name: em-plp-webbing
     restart: unless-stopped
     command:
     - --label=client
-    - --label-value=self
+    - --label-value=webbing
     - --upstream=http://prometheus:9090
     - --insecure-listen-address=0.0.0.0:8080
     - --enable-label-apis

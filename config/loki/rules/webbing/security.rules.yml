@@ -5,7 +5,7 @@
 #
 # TEMPLATE. Loki's ruler is multi-tenant: a rule only ever sees the logs of the
 # tenant it is stored under. `make generate` therefore writes one copy per
-# client to config/loki/rules/<id>/, with self replaced by the id. Edit
+# client to config/loki/rules/<id>/, with webbing replaced by the id. Edit
 # this file, never the copies.
 #
 # The static `client` label is what Alertmanager routes on. It comes from the
@@ -39,7 +39,7 @@ groups:
           ) > 50
         labels:
           severity: info
-          client: self
+          client: webbing
         annotations:
           summary: "SSH brute force against {{ $labels.instance }} from {{ $labels.ip }}"
           description: >-
@@ -71,7 +71,7 @@ groups:
           ) >= 5
         labels:
           severity: critical
-          client: self
+          client: webbing
         annotations:
           summary: "SSH login on {{ $labels.instance }} after repeated failures from {{ $labels.ip }}"
           description: >-
@@ -92,7 +92,7 @@ groups:
           ) > 0
         labels:
           severity: warning
-          client: self
+          client: webbing
         annotations:
           summary: "root logged in over SSH on {{ $labels.instance }}"
           description: >-
@@ -113,7 +113,7 @@ groups:
           ) > 0
         labels:
           severity: warning
-          client: self
+          client: webbing
         annotations:
           summary: "Failed sudo attempt on {{ $labels.instance }}"
           description: >-
@@ -134,7 +134,7 @@ groups:
           ) > 0
         labels:
           severity: warning
-          client: self
+          client: webbing
         annotations:
           summary: "New user account {{ $labels.user }} on {{ $labels.instance }}"
           description: >-
@@ -168,7 +168,7 @@ groups:
           ) > 0
         labels:
           severity: warning
-          client: self
+          client: webbing
         annotations:
           summary: "{{ $labels.user }} added to {{ $labels.group }} on {{ $labels.instance }}"
           description: >-
@@ -191,7 +191,7 @@ groups:
         for: 10m
         labels:
           severity: warning
-          client: self
+          client: webbing
         annotations:
           summary: "No system logs from {{ $labels.instance }} for an hour"
           description: >-

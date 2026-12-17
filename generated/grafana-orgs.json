@@ -1,10 +1,10 @@
 {
   "clients": [
     {
-      "id": "self",
-      "name": "Own infrastructure",
+      "id": "webbing",
+      "name": "Webbing Solutions",
       "users": []
     }
   ],
-  "all_tenants": "self"
+  "all_tenants": "webbing"
 }
