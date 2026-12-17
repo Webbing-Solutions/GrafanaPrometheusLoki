@@ -359,6 +359,15 @@ def gen_grafana_orgs(clients: list[dict]) -> str:
     return json.dumps(payload, indent=2) + "\n"
 
 
+def gen_backup_clients(clients: list[dict]) -> str:
+    """The names the backup control screen shows for client ids.
+
+    Baked into the backup-api image (its build context is api/), so the
+    screen can say "Acme B.V." where the data says acme.
+    """
+    return json.dumps([{"id": c["id"], "name": c["name"]} for c in clients], indent=2) + "\n"
+
+
 def gen_grafana_admin_datasources(clients: list[dict]) -> str:
     """
     Data sources for the admin Org (orgId 1) — your fleet-wide view.
@@ -477,6 +486,7 @@ def main() -> None:
     write(ROOT / "docker-compose.clients.yml", gen_clients_compose(clients))
     write(ROOT / "config/alertmanager/alertmanager.yml.tmpl", gen_alertmanager(clients))
     write(ROOT / "generated/grafana-orgs.json", gen_grafana_orgs(clients))
+    write(ROOT / "api/clients.json", gen_backup_clients(clients))
     write(
         ROOT / "config/grafana/provisioning/datasources/admin.yml",
         gen_grafana_admin_datasources(clients),

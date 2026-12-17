@@ -75,6 +75,17 @@ export function openDatabase(path) {
       PRIMARY KEY (client, host)
     );
 
+    -- What each agent last reported about its machine: the databases it may
+    -- dump, its Docker volumes, a shallow folder scan, and the state of its
+    -- repository. The schedule editor offers these instead of text boxes.
+    CREATE TABLE IF NOT EXISTS inventory (
+      client      TEXT NOT NULL,
+      host        TEXT NOT NULL,
+      reported_at TEXT NOT NULL,
+      data        TEXT NOT NULL,              -- JSON
+      PRIMARY KEY (client, host)
+    );
+
     -- Who asked for what, kept whatever happens to the job itself.
     CREATE TABLE IF NOT EXISTS audit (
       id        INTEGER PRIMARY KEY AUTOINCREMENT,

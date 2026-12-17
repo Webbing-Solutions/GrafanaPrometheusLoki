@@ -6,6 +6,7 @@
 #   • config/prometheus/scrape/blackbox.yml       (uptime probe targets)
 #   • docker-compose.clients.yml                  (one prom-label-proxy each)
 #   • generated/grafana-orgs.json                 (input for `make bootstrap`)
+#   • api/clients.json                           (names on the backup control screen)
 #   • config/loki/rules/<id>/                    (security alerts, per tenant)
 #
 # Workflow:  edit this file → `make generate` → commit → Dokploy redeploys.
