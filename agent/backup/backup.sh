@@ -5,6 +5,7 @@
 #   docker exec grafana-prometheus-loki-backup backup              a full run now
 #   docker exec grafana-prometheus-loki-backup backup schedule x   one schedule's run
 #   docker exec grafana-prometheus-loki-backup backup check        repository reachable?
+#   docker exec grafana-prometheus-loki-backup backup verify       read back a share of the data
 #
 # A schedule comes from the backup API (the Backups dashboard) and says what
 # to back up: the whole machine, paths, Docker volumes or databases. Without
@@ -32,7 +33,23 @@ set -uo pipefail
 
 METRICS=/metrics/restic.prom
 HOST="${HOST_NAME:?HOST_NAME is required}"
-log() { echo "backup: $*" >&2; }
+# What went wrong in this run, in a few lines each: sent with the run's
+# report, so the control screen can say why without opening the logs.
+ERRORS=()
+declare -A DUMP_OK=()
+log() { echo "backup: $*" >&2; [[ "$*" != ERROR* ]] || ERRORS+=("${*#ERROR }"); }
+# Why a restic command failed, on one line. A dump tool's own words come
+# first (restic prefixes them "subprocess <tool>: "); otherwise restic's
+# last error messages, taken out of its JSON.
+ERRF="$(mktemp)"; trap 'rm -f "$ERRF"' EXIT
+last_error() {
+  local why
+  why="$(grep '^subprocess ' "$ERRF" | sed -E 's/^subprocess [^:]+: //; s/[[:space:]]+/ /g' \
+         | grep -v '^ *$' | head -n 2 | tr '\n' ' ')"
+  [[ -n "$why" ]] || why="$(grep -v '^[[:space:]]*$' "$ERRF" | jq -Rr '(fromjson? | .message // .error.message) // .' 2>/dev/null \
+         | grep -vx 'no result' | tail -n 2 | tr '\n' ' ')"
+  echo "${why% }" | cut -c1-400
+}
 
 # ── Metrics ─────────────────────────────────────────────────────────────────
 # Written as a whole to a temporary file and renamed, so the agent never
@@ -74,6 +91,34 @@ if [[ "${1:-}" == check ]]; then
   repo_ready || { echo "FAILING: cannot reach or initialise the repository"; exit 1; }
   echo "ok: repository reachable, $(restic snapshots --host "$HOST" --json | jq length) snapshot(s) of $HOST"
   exit 0
+fi
+
+# An integrity check on request: the repository's structure, and a share of
+# its data read back (BACKUP_VERIFY_READ_DATA, 10% by default) to prove the
+# backups can actually be restored. Waits for a running backup to finish.
+if [[ "${1:-}" == verify ]]; then
+  exec 9>/run/backup.lock
+  # busybox flock cannot wait with a limit, so: try every 10 s for an hour.
+  for _ in $(seq 360); do flock -n 9 && break; sleep 10; done
+  flock -n 9 || { echo "FAILING: a backup has been running for an hour; try again later"; exit 1; }
+  repo_ready || { echo "FAILING: cannot reach the repository"; exit 1; }
+  load_metrics
+  share="${BACKUP_VERIFY_READ_DATA:-10%}"
+  restic unlock >/dev/null 2>&1 || true
+  if out="$(restic check --read-data-subset "$share" 2>&1)"; then
+    M[restic_check_success]=1
+    rm -f /metrics/check.log
+    result="ok: the repository is sound; $share of its data read back without errors"
+  else
+    M[restic_check_success]=0
+    grep -v '^[[:space:]]*$' <<<"$out" | tail -n 20 > /metrics/check.log
+    result="FAILING: $(grep -v '^[[:space:]]*$' <<<"$out" | tail -n 2 | tr '\n' ' ')"
+  fi
+  M[restic_check_last_timestamp_seconds]=$(date +%s)
+  write_metrics
+  echo "$result"
+  [[ "${M[restic_check_success]}" == 1 ]]
+  exit
 fi
 
 if [[ "${1:-}" == init-metrics ]]; then
@@ -136,7 +181,8 @@ if [[ -n "$USING_SCHEDULE" ]]; then
   fi
   wanted=("${SCHEDULE_PATHS[@]+"${SCHEDULE_PATHS[@]}"}")
   for v in "${SCHEDULE_VOLUMES[@]+"${SCHEDULE_VOLUMES[@]}"}"; do
-    wanted+=("/var/lib/docker/volumes/$v")
+    # "*": every volume, also those created after the schedule was made.
+    if [[ "$v" == '*' ]]; then wanted+=(/var/lib/docker/volumes); else wanted+=("/var/lib/docker/volumes/$v"); fi
   done
 else
   IFS=',' read -r -a wanted <<<"${BACKUP_PATHS:-}"
@@ -156,13 +202,15 @@ if [[ ${#paths[@]} -gt 0 ]]; then
                   --exclude '/rootfs/var/lib/docker/volumes/*alloy-data*' \
                   --exclude '/rootfs/var/lib/docker/volumes/*backup-cache*' \
                   "${extra_excludes[@]+"${extra_excludes[@]}"}" \
-                  "${paths[@]}" | jq -c 'select(.message_type == "summary")')" && [[ -n "$summary" ]]; then
+                  "${paths[@]}" 2>"$ERRF" | jq -c 'select(.message_type == "summary")')" && [[ -n "$summary" ]]; then
+    cat "$ERRF" >&2
     M[restic_backup_added_bytes]="$(jq -r '.data_added' <<<"$summary")"
     M[restic_backup_files_processed]="$(jq -r '.total_files_processed' <<<"$summary")"
     M[restic_backup_bytes_processed]="$(jq -r '.total_bytes_processed' <<<"$summary")"
     log "files: $(jq -r '"\(.total_files_processed) files, \(.data_added) bytes new, snapshot \(.snapshot_id[0:8])"' <<<"$summary")"
   else
-    log "ERROR the file backup failed"
+    cat "$ERRF" >&2
+    log "ERROR the file backup failed: $(last_error)"
     ok=0
   fi
 fi
@@ -223,14 +271,18 @@ dump() {
       return 0 ;;
   esac
   if summary="$(restic backup --host "$HOST" --tag db --tag "$name" --tag "sched:$RUN_LABEL" --json \
-                  --stdin-from-command --stdin-filename "databases/$file" -- "${cmd[@]}" \
+                  --stdin-from-command --stdin-filename "databases/$file" -- "${cmd[@]}" 2>"$ERRF" \
                 | jq -c 'select(.message_type == "summary")')" && [[ -n "$summary" ]]; then
+    cat "$ERRF" >&2
+    DUMP_OK["$name"]=true
     M["restic_dump_success{db=\"$name\",engine=\"$engine\"}"]=1
     M["restic_dump_bytes{db=\"$name\",engine=\"$engine\"}"]="$(jq -r '.total_bytes_processed' <<<"$summary")"
     log "database $name: $(jq -r '.total_bytes_processed' <<<"$summary") bytes dumped"
   else
+    cat "$ERRF" >&2
+    DUMP_OK["$name"]=false
     M["restic_dump_success{db=\"$name\",engine=\"$engine\"}"]=0
-    log "ERROR database $name: the dump failed"
+    log "ERROR database $name: the dump failed: $(last_error)"
     ok=0
   fi
   unset MYSQL_PWD REDISCLI_AUTH
@@ -257,7 +309,8 @@ if [[ "${BACKUP_DATABASES:-true}" == true ]]; then
   for key in $(printf '%s\n' "${!DUMPS[@]}" | sort); do
     name="$(db_name "DB_$key")"
     if problem="$(db_problem "$name" "${DUMPS[$key]}")" && [[ -n "$problem" ]]; then
-      log "ERROR skipping database $name: $problem"
+      DUMP_OK["$name"]=false
+      log "ERROR database $name: $problem"
       M["restic_dump_success{db=\"$name\",engine=\"unknown\"}"]=0
       ok=0
       continue
@@ -298,8 +351,10 @@ check=(restic check --quiet)
 [[ -z "${BACKUP_CHECK_READ_DATA:-}" ]] || check+=(--read-data-subset "$BACKUP_CHECK_READ_DATA")
 if out="$("${check[@]}" 2>&1)"; then
   M[restic_check_success]=1
+  rm -f /metrics/check.log
 else
   M[restic_check_success]=0
+  grep -v '^[[:space:]]*$' <<<"$out" | tail -n 20 > /metrics/check.log
   log "ERROR the repository check failed: $(grep -v '^$' <<<"$out" | head -n 3 | tr '\n' ' ')"
   ok=0
 fi
@@ -324,8 +379,12 @@ if [[ -n "${INGEST_URL:-}" && -n "${CLIENT_ID:-}" && -n "${INGEST_PASSWORD:-}" ]
      --argjson added "${M[restic_backup_added_bytes]:-0}" \
      --argjson processed "${M[restic_backup_bytes_processed]:-0}" \
      --argjson duration "${M[restic_backup_duration_seconds]}" \
+     --argjson errors "$(printf '%s\n' "${ERRORS[@]+"${ERRORS[@]}"}" | jq -Rsc 'split("\n") | map(select(length > 0)) | .[:10]')" \
+     --argjson dumps "$(for k in "${!DUMP_OK[@]}"; do printf '%s\t%s\n' "$k" "${DUMP_OK[$k]}"; done \
+                         | jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[1] == "true")}) | from_entries')" \
      '{schedule: $schedule, started_at: $started, finished_at: $finished, ok: $ok,
-       summary: {added_bytes: $added, bytes_processed: $processed, duration_seconds: $duration}}' \
+       summary: {added_bytes: $added, bytes_processed: $processed, duration_seconds: $duration,
+                 errors: $errors, dumps: $dumps}}' \
     | curl --silent --show-error --max-time 30 --user "$CLIENT_ID:$INGEST_PASSWORD" \
         -H 'Content-Type: application/json' --data-binary @- \
         -X POST "$INGEST_URL/backup/runs?host=$HOST" >/dev/null 2>&1 || true

@@ -7,8 +7,11 @@
 #
 # Every BACKUP_POLL_SECONDS (30 by default):
 #   1. fetch this host's schedules and write them to crontab,
-#   2. claim one job (a backup now, or a restore) and run it,
+#   2. claim one job (a backup now, an integrity check, or a restore) and
+#      run it,
 #   3. report the repository's snapshots, so the dashboard can list them.
+# and every BACKUP_INVENTORY_SECONDS (600), and after each job, what the
+# machine has to back up (backup/inventory.sh) for the control screen.
 #
 # Without the API (no INGEST_URL, or it is unreachable) the container keeps
 # running on BACKUP_SCHEDULE from its environment, and leaves its crontab
@@ -49,9 +52,22 @@ write_crontab() {
 report_snapshots() {
   local snaps
   snaps="$(restic snapshots --host "$HOST_NAME" --json 2>/dev/null \
-           | jq -c '[.[] | {id: .short_id, time: .time, tags: (.tags // []), paths: (.paths // [])}]')" || return 0
+           | jq -c '[.[] | {id: .short_id, time: .time, tags: (.tags // []), paths: (.paths // []),
+                            size_bytes: (.summary.total_bytes_processed // null)}]')" || return 0
   [[ -n "$snaps" ]] || return 0
   api POST "snapshots?host=$HOST_NAME" "{\"snapshots\":$snaps}" >/dev/null
+}
+
+# Best effort, and in the background: measuring sizes can take minutes, and
+# jobs must not wait for it. One at a time.
+report_inventory() {
+  LAST_INVENTORY=$(date +%s)
+  (
+    flock -n 8 || exit 0
+    inv="$(/usr/local/bin/backup-inventory 2>/dev/null)" && [[ -n "$inv" ]] \
+      || { log "WARNING could not take the inventory"; exit 0; }
+    api POST "inventory?host=$HOST_NAME" "$inv" >/dev/null || true
+  ) 8>/run/inventory.lock &
 }
 
 run_job() {
@@ -67,6 +83,9 @@ run_job() {
       else
         message="$(/usr/local/bin/backup schedule "$schedule" 2>&1 | tail -n 3)" || ok=0
       fi ;;
+    check)
+      log "job $id: integrity check"
+      message="$(/usr/local/bin/backup verify 2>&1 | tail -n 3)" || ok=0 ;;
     restore)
       log "job $id: restore"
       message="$(/usr/local/bin/backup-restore "$job" 2>&1 | tail -n 5)" || ok=0 ;;
@@ -84,6 +103,7 @@ run_job() {
 }
 
 log "polling $INGEST_URL/backup every ${BACKUP_POLL_SECONDS:-30}s"
+LAST_INVENTORY=0
 while true; do
   if specs="$(api GET "schedules?host=$HOST_NAME")" && jq -e 'type == "array"' <<<"$specs" >/dev/null 2>&1; then
     printf '%s' "$specs" > "$SPECS"
@@ -92,6 +112,9 @@ while true; do
     if jq -e '.id' <<<"$job" >/dev/null 2>&1; then
       run_job "$job"
       report_snapshots
+      report_inventory
+    elif (( $(date +%s) - LAST_INVENTORY >= ${BACKUP_INVENTORY_SECONDS:-600} )); then
+      report_inventory
     fi
   else
     log "WARNING the backup API is not answering; keeping the current schedules"

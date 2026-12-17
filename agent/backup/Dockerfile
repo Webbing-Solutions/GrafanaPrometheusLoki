@@ -9,5 +9,11 @@ COPY lib/db-url.sh /usr/local/lib/db-url.sh
 COPY backup/backup.sh /usr/local/bin/backup
 COPY backup/restore.sh /usr/local/bin/backup-restore
 COPY backup/poll.sh /usr/local/bin/backup-poll
+COPY backup/inventory.sh /usr/local/bin/backup-inventory
 COPY backup/backup-entrypoint.sh /usr/local/bin/backup-entrypoint
+# Set here rather than trusting the files' mode: a copy made on Windows, or a
+# checkout with core.fileMode off, loses the executable bit.
+RUN chmod +x /usr/local/bin/backup /usr/local/bin/backup-restore \
+             /usr/local/bin/backup-poll /usr/local/bin/backup-entrypoint \
+             /usr/local/bin/backup-inventory
 ENTRYPOINT ["/usr/local/bin/backup-entrypoint"]
